@@ -6,6 +6,8 @@ const transporter = require("../config/mailer");
 const generateTempPassword = require("../utils/passwordGenerator");
 const resetCodeGenerator = require("../utils/resetCodeGenerator");
 
+
+
 exports.registerUser = async (req, res) => {
   try {
     const { name, email, mobile, nic } = req.body;
@@ -41,7 +43,7 @@ exports.registerUser = async (req, res) => {
     });
 
     // Send verification email
-    const verificationLink = `http://localhost:5000/auth/verify/${emailToken}`;
+    const verificationLink = `${process.env.BASE_URL}/api/auth/verify/${emailToken}`;
 
     await transporter.sendMail({
       from: process.env.EMAIL_USER,
@@ -133,16 +135,10 @@ exports.forgotPassword = async (req, res) => {
     }
 
     //  Generate 6-digit reset code
-    const resetCode = resetCodeGenerator();
-
-    //  Hash reset code
-    const hashedResetCode = crypto
-      .createHash("sha256")
-      .update(resetCode)
-      .digest("hex");
+    const resetCode = Math.floor(100000 + Math.random() * 900000).toString();
 
     //  Store hashed code + expiry (10 minutes)
-    user.passwordResetCode = hashedResetCode;
+    user.passwordResetCode = resetCode;
     user.passwordResetExpires = Date.now() + 10 * 60 * 1000;
     await user.save();
 
@@ -174,50 +170,40 @@ exports.resetPassword = async (req, res) => {
   try {
     const { email, resetCode, newPassword } = req.body;
 
-    //  Validate input
+    // Validate input
     if (!email || !resetCode || !newPassword) {
-      return res.status(400).json({ message: "Invalid request" });
+      return res.status(400).json({ message: "Invalid request1" });
     }
 
-    //  Strong password validation
+    // Strong password validation
     const passwordRegex =
       /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[@$!%*?&]).{8,}$/;
 
     if (!passwordRegex.test(newPassword)) {
-      return res.status(400).json({ message: "Invalid request" });
+      return res.status(400).json({ message: "Invalid request2" });
     }
 
-    //  Find user
-    const user = await User.findOne({ email });
+    // Find user with valid reset code & not expired
+    const user = await User.findOne({
+      email,
+      passwordResetCode: resetCode,
+      passwordResetExpires: { $gt: Date.now() }
+    });
+
     if (!user) {
-      return res.status(400).json({ message: "Invalid request" });
+      return res.status(400).json({ message: "Invalid or expired reset code" });
     }
 
-    //  Hash received reset code
-    const hashedResetCode = crypto
-      .createHash("sha256")
-      .update(resetCode)
-      .digest("hex");
-
-    //  Validate reset code and expiry
-    if (
-      user.passwordResetCode !== hashedResetCode ||
-      user.passwordResetExpires < Date.now()
-    ) {
-      return res.status(400).json({ message: "Invalid request" });
-    }
-
-    //  Hash new password
+    // Hash new password
     const hashedPassword = await bcrypt.hash(newPassword, 10);
 
-    //  Update password and invalidate reset code
+    // Update password and clear reset fields
     user.password = hashedPassword;
     user.passwordResetCode = undefined;
     user.passwordResetExpires = undefined;
 
     await user.save();
 
-    //  Success response
     res.status(200).json({
       message: "Password reset successful. Please login with new password."
     });
@@ -227,7 +213,7 @@ exports.resetPassword = async (req, res) => {
     res.status(500).json({ message: "Server error" });
   }
 };
-const jwt = require("jsonwebtoken");
+
 
 exports.logoutUser = async (req, res) => {
   try {
@@ -274,6 +260,27 @@ exports.logoutUser = async (req, res) => {
   } catch (error) {
     console.error("Logout error:", error);
     res.status(500).json({ message: "Server error" });
+  }
+};
+exports.verifyEmail = async (req, res) => {
+  try {
+    const { token } = req.params;
+
+    // Find user by token
+    const user = await User.findOne({ emailVerificationToken: token });
+
+    if (!user) {
+      return res.status(400).send("Invalid or expired verification link");
+    }
+
+    // Verify email
+    user.isEmailVerified = true;
+    user.emailVerificationToken = null;
+    await user.save();
+
+    res.send("Email verified successfully. You can now log in.");
+  } catch (error) {
+    res.status(500).send("Server error during email verification");
   }
 };
 

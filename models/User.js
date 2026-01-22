@@ -42,7 +42,7 @@ const userSchema = new mongoose.Schema(
   emailVerificationToken: {
     type: String
   },
-  resetPasswordCode: {
+  passwordResetCode: {
     type: String
   },
   passwordResetExpires: {
